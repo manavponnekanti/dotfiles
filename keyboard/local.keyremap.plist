@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Keyboard remap, applied at boot by launchd (system domain, as root).
+  Install (see README):
+    sudo install -o root -g wheel -m 644 local.keyremap.plist /Library/LaunchDaemons/
+    sudo launchctl bootstrap system /Library/LaunchDaemons/local.keyremap.plist
+
+  Usage IDs are HID page 7 (keyboard) codes, 0x700000000 + usage:
+    0x39 Caps Lock     -> 0x6E F19  (the Hammerspoon hyper key)
+    0xE7 Right Command -> 0x6E F19  (a second hyper key)
+    0x64 ISO §/± key  <-> 0x35 `/~  (puts ` back under Esc on ISO keyboards)
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>local.keyremap</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/hidutil</string>
+        <string>property</string>
+        <string>--set</string>
+        <string>{"UserKeyMapping":[
+            {"HIDKeyboardModifierMappingSrc":0x700000039,"HIDKeyboardModifierMappingDst":0x70000006E},
+            {"HIDKeyboardModifierMappingSrc":0x7000000E7,"HIDKeyboardModifierMappingDst":0x70000006E},
+            {"HIDKeyboardModifierMappingSrc":0x700000064,"HIDKeyboardModifierMappingDst":0x700000035},
+            {"HIDKeyboardModifierMappingSrc":0x700000035,"HIDKeyboardModifierMappingDst":0x700000064}
+        ]}</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+</dict>
+</plist>
