@@ -454,7 +454,7 @@ feature("Caps + click", () => {
     // right-click menu item (Safari provides it, so it opens in Safari). The
     // app hands over its own selection; nothing reads it here. Services only
     // run from a shortcut, so give it this one in System Settings → Keyboard →
-    // Keyboard Shortcuts → Services → Text → Search With Google.
+    // Keyboard Shortcuts → Services → Searching → Search With Google.
     const SEARCH_SERVICE = { mods: ["ctrl", "alt", "shift", "cmd"], key: "g" };
 
     function searchSelection() {
