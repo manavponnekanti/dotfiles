@@ -436,8 +436,9 @@ feature("System", () => {
 //                         close a tab, middle-drag). HS2 can't see how many
 //                         fingers are on the trackpad, so caps stands in for a
 //                         three-finger click.
-//   caps + ⌘ + click      search Google for the selected text. The click is
-//                         swallowed, so it doesn't clear the selection.
+//   caps + ⌘ + click      search Google for the selected text, through the
+//                         macOS Service. The click is swallowed, so it doesn't
+//                         clear the selection.
 // ---------------------------------------------------------------------------
 
 feature("Caps + click", () => {
@@ -449,44 +450,17 @@ feature("Caps + click", () => {
         [T.leftMouseDragged]: T.otherMouseDragged,
         [T.leftMouseUp]: T.otherMouseUp,
     };
-    const SEARCH = "https://www.google.com/search?q=";
+    // The search is macOS's "Search With Google" Service, the same as the
+    // right-click menu item (Safari provides it, so it opens in Safari). The
+    // app hands over its own selection; nothing reads it here. Services only
+    // run from a shortcut, so give it this one in System Settings → Keyboard →
+    // Keyboard Shortcuts → Services → Text → Search With Google.
+    const SEARCH_SERVICE = { mods: ["ctrl", "alt", "shift", "cmd"], key: "g" };
 
-    /**
-     * The frontmost app's selected text. Accessibility first, which leaves the
-     * clipboard alone; apps that don't expose a selection that way (web pages
-     * in some browsers) get a copy instead, after which the clipboard is put
-     * back exactly as it was.
-     * @returns {Promise<string | null>}
-     */
-    async function selectedText() {
-        const viaAX = hs.ax.focusedElement()?.attributeValue("AXSelectedText");
-        if (typeof viaAX === "string" && viaAX.trim()) return viaAX;
-
+    function searchSelection() {
         const app = hs.application.frontmost();
-        if (!app) return null;
-        const saved = hs.pasteboard.readItems();
-        const copied = new Promise((resolve) => {
-            const done = (/** @type {boolean} */ ok) => {
-                hs.pasteboard.off("change", onChange);
-                timeout.stop();
-                resolve(ok);
-            };
-            const onChange = () => done(true);
-            const timeout = hs.timer.doAfter(1, () => done(false));
-            hs.pasteboard.on("change", onChange);
-        });
         // Sent to the app directly, so the caps layer's own hotkeys never see it.
-        hs.eventtap.keyStroke(["cmd"], "c", app);
-        if (!(await copied)) return null;
-        const text = hs.pasteboard.readString();
-        hs.pasteboard.writeItems(saved);
-        return text;
-    }
-
-    async function searchSelection() {
-        const text = (await selectedText())?.trim().replace(/\s+/g, " ");
-        if (!text) return flash("Nothing selected");
-        hs.urlevent.openURL(SEARCH + encodeURIComponent(text.slice(0, 500)));
+        if (app) hs.eventtap.keyStroke(SEARCH_SERVICE.mods, SEARCH_SERVICE.key, app);
     }
 
     /** What the press in progress is for: null when it isn't ours. */
@@ -507,7 +481,7 @@ feature("Caps + click", () => {
         }
 
         if (event.code === T.leftMouseUp) {
-            if (press === "search") searchSelection().catch((e) => console.error(`search: ${e?.message ?? e}`));
+            if (press === "search") searchSelection();
             press = null;
             if (!hyper.isActive) tap?.stop();
         }

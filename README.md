@@ -98,6 +98,9 @@ Some bindings hand off to other apps, which need setting up separately:
   workflows: Bear Search (`local.alfred-bear-fts`, trigger `search`) and Misc
   Shortcuts (`net.ponnekanti.misc`, triggers `downloads` and `y4`).
 - **Shottr** (Caps + 4, 5) needs Shottr running.
+- **Google search** (Caps + ⌘ + click on selected text) runs Safari's "Search
+  With Google" Service. Give it the shortcut ⌃⌥⇧⌘G in System Settings →
+  Keyboard → Keyboard Shortcuts → Services → Text → Search With Google.
 
 App keys (Caps + a letter or digit) are stored in
 `hammerspoon/.config/Hammerspoon2/apps.json`. Caps + `` ` `` assigns the
