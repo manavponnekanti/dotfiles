@@ -6,14 +6,15 @@
 // modal; every binding below lives inside it. Hold caps + Tab to see them all.
 //
 // Sections, in load order:
-//   Core        shared helpers, styling, the hyper modal, the binding registry
-//   Windows     tiling, centring, moving to the next display
-//   Deeplinks   Shottr and Alfred URLs
-//   System      AirPods, clearing notifications, reload
-//   Mic mute    system-wide input mute with a menu bar indicator
-//   Flowmodoro  count-up focus timer with a palette and app blocking
-//   Apps        launch / focus / hide apps, plus assign mode (apps.json)
-//   Cheatsheet  the caps + Tab overlay
+//   Core          shared helpers, styling, the hyper modal, the binding registry
+//   Windows       tiling, centring, moving to the next display
+//   Deeplinks     Shottr and Alfred URLs
+//   System        AirPods, clearing notifications, reload
+//   Middle click  caps + click as the middle mouse button
+//   Mic mute      system-wide input mute with a menu bar indicator
+//   Flowmodoro    count-up focus timer with a palette and app blocking
+//   Apps          launch / focus / hide apps, plus assign mode (apps.json)
+//   Cheatsheet    the caps + Tab overlay
 //
 // Apps loads last on purpose: it takes every 0–9 / a–z key the other sections
 // have not claimed, so a new binding elsewhere automatically wins its key.
@@ -425,6 +426,65 @@ feature("System", () => {
         };
         step();
     });
+});
+
+// ---------------------------------------------------------------------------
+// Middle click: caps + click acts as the middle mouse button (open a link in a
+// new tab, close a tab), and caps + drag as a middle-button drag. HS2 can't see
+// how many fingers are on the trackpad, so a three-finger click isn't possible;
+// caps is the trigger instead. The click watcher only runs while caps is down,
+// so ordinary clicks never pass through JavaScript.
+// ---------------------------------------------------------------------------
+
+feature("Middle click", () => {
+    const T = hs.eventtap.eventTypes;
+    const MIDDLE = 2; // button number
+    /** @type {Record<number, number>} each left-button event and its middle-button twin */
+    const TWIN = {
+        [T.leftMouseDown]: T.otherMouseDown,
+        [T.leftMouseDragged]: T.otherMouseDragged,
+        [T.leftMouseUp]: T.otherMouseUp,
+    };
+
+    // True from a converted press until its release. A press that began before
+    // caps went down passes through untouched, and one still held when caps
+    // comes up is still finished as a middle button.
+    let pressed = false;
+
+    const tap = hs.eventtap.addWatcher(Object.keys(TWIN).map(Number), (event) => {
+        if (event.code === T.leftMouseDown) pressed = true;
+        else if (!pressed) return hs.eventtap.emit;
+
+        const { x, y } = event.location;
+        const twin = hs.eventtap.makeMouseEvent(TWIN[event.code], x, y, MIDDLE);
+        if (!twin) return hs.eventtap.emit;
+        twin.flags = event.flags.filter((f) => f !== "fn"); // keep ⌘ etc. for ⌘-middle-click
+        twin.post();
+
+        if (event.code === T.leftMouseUp) {
+            pressed = false;
+            if (!hyper.isActive) tap?.stop();
+        }
+        return hs.eventtap.consume;
+    });
+    if (!tap) throw new Error("couldn't create the click watcher");
+
+    const previousOnEnter = layer.onEnter;
+    layer.onEnter = () => {
+        previousOnEnter();
+        tap.start();
+    };
+    const previousOnExit = layer.onExit;
+    layer.onExit = () => {
+        previousOnExit();
+        if (!pressed) tap.stop();
+    };
+
+    // Event taps outlive the JavaScript that made them unless removed.
+    shutdownHooks.push(() => hs.eventtap.removeWatcher(tap));
+
+    // Not a hotkey, so it is only described for the cheatsheet.
+    bindings.set(bindingId([], "click"), { mods: [], key: "click", group: "System", label: "Middle click" });
 });
 
 // ---------------------------------------------------------------------------
@@ -903,7 +963,7 @@ const cheatsheet = (() => {
     const SECTION_GAP = 18; // above each section after a column's first
     const KEY_WIDTH = 36; // wide enough for "⌘ J"
     const MOD_SYMBOLS = { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘" };
-    const KEY_SYMBOLS = { delete: "⌫", tab: "⇥", escape: "⎋", space: "␣" };
+    const KEY_SYMBOLS = { delete: "⌫", tab: "⇥", escape: "⎋", space: "␣", click: "Click" };
 
     /**
      * The pieces a column is made of.
