@@ -10,7 +10,7 @@
 //   Windows       tiling, centring, moving to the next display
 //   Deeplinks     Shottr and Alfred URLs
 //   System        AirPods, clearing notifications, reload
-//   Middle click  caps + click as the middle mouse button
+//   Caps + click  middle click, and ⌘ + click to search Google for a selection
 //   Mic mute      system-wide input mute with a menu bar indicator
 //   Flowmodoro    count-up focus timer with a palette and app blocking
 //   Apps          launch / focus / hide apps, plus assign mode (apps.json)
@@ -429,14 +429,18 @@ feature("System", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Middle click: caps + click acts as the middle mouse button (open a link in a
-// new tab, close a tab), and caps + drag as a middle-button drag. HS2 can't see
-// how many fingers are on the trackpad, so a three-finger click isn't possible;
-// caps is the trigger instead. The click watcher only runs while caps is down,
-// so ordinary clicks never pass through JavaScript.
+// Caps + click. One event tap on the left mouse button, switched on only while
+// caps is down, so ordinary clicks never pass through JavaScript.
+//
+//   caps + click / drag   the middle mouse button (open a link in a new tab,
+//                         close a tab, middle-drag). HS2 can't see how many
+//                         fingers are on the trackpad, so caps stands in for a
+//                         three-finger click.
+//   caps + ⌘ + click      search Google for the selected text. The click is
+//                         swallowed, so it doesn't clear the selection.
 // ---------------------------------------------------------------------------
 
-feature("Middle click", () => {
+feature("Caps + click", () => {
     const T = hs.eventtap.eventTypes;
     const MIDDLE = 2; // button number
     /** @type {Record<number, number>} each left-button event and its middle-button twin */
@@ -445,24 +449,66 @@ feature("Middle click", () => {
         [T.leftMouseDragged]: T.otherMouseDragged,
         [T.leftMouseUp]: T.otherMouseUp,
     };
+    const SEARCH = "https://www.google.com/search?q=";
 
-    // True from a converted press until its release. A press that began before
-    // caps went down passes through untouched, and one still held when caps
-    // comes up is still finished as a middle button.
-    let pressed = false;
+    /**
+     * The frontmost app's selected text. Accessibility first, which leaves the
+     * clipboard alone; apps that don't expose a selection that way (web pages
+     * in some browsers) get a copy instead, after which the clipboard is put
+     * back exactly as it was.
+     * @returns {Promise<string | null>}
+     */
+    async function selectedText() {
+        const viaAX = hs.ax.focusedElement()?.attributeValue("AXSelectedText");
+        if (typeof viaAX === "string" && viaAX.trim()) return viaAX;
+
+        const app = hs.application.frontmost();
+        if (!app) return null;
+        const saved = hs.pasteboard.readItems();
+        const copied = new Promise((resolve) => {
+            const done = (/** @type {boolean} */ ok) => {
+                hs.pasteboard.off("change", onChange);
+                timeout.stop();
+                resolve(ok);
+            };
+            const onChange = () => done(true);
+            const timeout = hs.timer.doAfter(1, () => done(false));
+            hs.pasteboard.on("change", onChange);
+        });
+        // Sent to the app directly, so the caps layer's own hotkeys never see it.
+        hs.eventtap.keyStroke(["cmd"], "c", app);
+        if (!(await copied)) return null;
+        const text = hs.pasteboard.readString();
+        hs.pasteboard.writeItems(saved);
+        return text;
+    }
+
+    async function searchSelection() {
+        const text = (await selectedText())?.trim().replace(/\s+/g, " ");
+        if (!text) return flash("Nothing selected");
+        hs.urlevent.openURL(SEARCH + encodeURIComponent(text.slice(0, 500)));
+    }
+
+    /** What the press in progress is for: null when it isn't ours. */
+    let press = /** @type {"middle" | "search" | null} */ (null);
 
     const tap = hs.eventtap.addWatcher(Object.keys(TWIN).map(Number), (event) => {
-        if (event.code === T.leftMouseDown) pressed = true;
-        else if (!pressed) return hs.eventtap.emit;
+        // A press that began before caps went down passes through untouched;
+        // one still held when caps comes up is finished the way it started.
+        if (event.code === T.leftMouseDown) press = event.flags.includes("cmd") ? "search" : "middle";
+        else if (press === null) return hs.eventtap.emit;
 
-        const { x, y } = event.location;
-        const twin = hs.eventtap.makeMouseEvent(TWIN[event.code], x, y, MIDDLE);
-        if (!twin) return hs.eventtap.emit;
-        twin.flags = event.flags.filter((f) => f !== "fn"); // keep ⌘ etc. for ⌘-middle-click
-        twin.post();
+        if (press === "middle") {
+            const { x, y } = event.location;
+            const twin = hs.eventtap.makeMouseEvent(TWIN[event.code], x, y, MIDDLE);
+            if (!twin) return hs.eventtap.emit;
+            twin.flags = event.flags.filter((f) => f !== "fn");
+            twin.post();
+        }
 
         if (event.code === T.leftMouseUp) {
-            pressed = false;
+            if (press === "search") searchSelection().catch((e) => console.error(`search: ${e?.message ?? e}`));
+            press = null;
             if (!hyper.isActive) tap?.stop();
         }
         return hs.eventtap.consume;
@@ -477,14 +523,15 @@ feature("Middle click", () => {
     const previousOnExit = layer.onExit;
     layer.onExit = () => {
         previousOnExit();
-        if (!pressed) tap.stop();
+        if (press === null) tap.stop();
     };
 
     // Event taps outlive the JavaScript that made them unless removed.
     shutdownHooks.push(() => hs.eventtap.removeWatcher(tap));
 
-    // Not a hotkey, so it is only described for the cheatsheet.
+    // Not hotkeys, so they are only described for the cheatsheet.
     bindings.set(bindingId([], "click"), { mods: [], key: "click", group: "System", label: "Middle click" });
+    bindings.set(bindingId(["cmd"], "click"), { mods: ["cmd"], key: "click", group: "System", label: "Google selection" });
 });
 
 // ---------------------------------------------------------------------------
@@ -957,11 +1004,11 @@ feature("Apps", () => {
 
 const cheatsheet = (() => {
     const COMMAND_GROUPS = ["Windows", "Focus", "Shottr", "Alfred", "System"];
-    const COLUMN = 200; // width of one column
+    const COLUMN = 220; // width of one column
     const COLUMN_GAP = 28;
     const AREA_GAP = 44; // between the commands and the apps
     const SECTION_GAP = 18; // above each section after a column's first
-    const KEY_WIDTH = 36; // wide enough for "⌘ J"
+    const KEY_WIDTH = 52; // wide enough for "⌘ Click"
     const MOD_SYMBOLS = { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘" };
     const KEY_SYMBOLS = { delete: "⌫", tab: "⇥", escape: "⎋", space: "␣", click: "Click" };
 
