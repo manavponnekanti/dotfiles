@@ -35,9 +35,3 @@ Temporary Items
 *.icloud
 
 # End of https://www.toptal.com/developers/gitignore/api/macos
-
-# Hammerspoon spoons (installed by setup.sh)
-hammerspoon/.hammerspoon/Spoons/
-
-# Hammerspoon config backups taken before edits
-hammerspoon/.hammerspoon/.backup-*/
